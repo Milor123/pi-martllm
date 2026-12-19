@@ -3,7 +3,8 @@
 A [Pi](https://pi.dev) extension that adds [MartLLM](https://martllm.com) (formerly
 **UberLLM**) as a model provider.
 
-<img width="825" height="495" alt="MartLLM models listed in Pi's /model picker" src="https://github.com/user-attachments/assets/cdf19f0e-1b14-4490-879e-b74de656c0c0" />
+<img width="775" height="456" alt="imagen_efe8de22711f6701" src="https://github.com/user-attachments/assets/94fe2ec3-87de-42b7-90ef-2a5d0667001f" />
+
 
 It reads MartLLM's live model catalog and registers it with Pi, so every model
 MartLLM serves shows up in the `/model` picker. There is no model list to
