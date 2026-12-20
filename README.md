@@ -43,7 +43,7 @@ pi install npm:pi-uberllm@0.3.0
 The git source works the same way:
 
 ```bash
-pi install git:github.com/Milor123/pi-uberllm@v0.4.0
+pi install git:github.com/Milor123/pi-martllm@v0.4.0
 ```
 
 To try it for one invocation without adding it to your settings:

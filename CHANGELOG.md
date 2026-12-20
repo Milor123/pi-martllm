@@ -5,6 +5,15 @@ version it saw, under "Extension Updates". For that reason every released
 version needs a `## [x.y.z]` heading — the version must match `package.json`, or
 nothing is shown.
 
+## [0.4.1]
+
+### Changed
+
+- **The GitHub repository is now `Milor123/pi-martllm`** (was `pi-uberllm`).
+  GitHub redirects the old URL, so existing `git:` installs keep working; new
+  installs should use the new address. The npm package is still `pi-uberllm`:
+  npm names are immutable and every existing install references it.
+
 ## [0.4.0]
 
 ### Changed

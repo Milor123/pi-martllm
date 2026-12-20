@@ -1,6 +1,6 @@
 {
   "name": "pi-uberllm",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "MartLLM (formerly UberLLM) model provider for Pi: live model catalog over both the OpenAI-compatible and the Anthropic-compatible MartLLM surfaces.",
   "keywords": [
     "pi",
@@ -17,11 +17,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Milor123/pi-uberllm.git"
+    "url": "git+https://github.com/Milor123/pi-martllm.git"
   },
-  "homepage": "https://github.com/Milor123/pi-uberllm#readme",
+  "homepage": "https://github.com/Milor123/pi-martllm#readme",
   "bugs": {
-    "url": "https://github.com/Milor123/pi-uberllm/issues"
+    "url": "https://github.com/Milor123/pi-martllm/issues"
   },
   "pi": {
     "extensions": [
