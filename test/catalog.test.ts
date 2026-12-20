@@ -9,6 +9,8 @@ import { test } from "node:test";
 
 import {
   buildCatalog,
+  discountEstimatePct,
+  hasOfficialPrice,
   openAiCompat,
   surfaceOf,
   toPiChatModel,
@@ -140,4 +142,34 @@ test("marks image input and sorts the catalog by id", () => {
 test("surfaceOf classifies by the anthropic vendor prefix", () => {
   assert.equal(surfaceOf(entry({ id: "anthropic/claude-opus-5.5" })), "anthropic");
   assert.equal(surfaceOf(entry({ id: "deepseek/deepseek-v4-flash" })), "openai");
+});
+
+test("keeps the official price guide apart from Pi's model config", () => {
+  const catalog = buildCatalog([
+    entry({
+      id: "vendor/priced",
+      pricing: {
+        input_usd: 0.005,
+        output_usd: 0.02,
+        list_input_usd: 0.3,
+        list_output_usd: 1.2,
+        price_basis: "offers_now",
+      },
+    }),
+    entry({ id: "vendor/no-official", pricing: { input_usd: 0.05, output_usd: 0.1 } }),
+  ]);
+
+  const priced = catalog.priceGuide["vendor/priced"];
+  assert.equal(priced.officialInputUsd, 0.3);
+  assert.equal(priced.officialOutputUsd, 1.2);
+  assert.equal(priced.guideInputUsd, 0.005);
+  assert.equal(priced.basis, "offers_now");
+  assert.equal(hasOfficialPrice(priced), true);
+  assert.equal(hasOfficialPrice(catalog.priceGuide["vendor/no-official"]), false);
+
+  // The smaller of the input/output discounts is what a floor is compared to.
+  const estimate = discountEstimatePct(priced);
+  assert.ok(estimate !== undefined && estimate > 98 && estimate < 99, `got ${estimate}`);
+  assert.equal(discountEstimatePct(catalog.priceGuide["vendor/no-official"]), undefined);
+  assert.equal(discountEstimatePct(undefined), undefined);
 });

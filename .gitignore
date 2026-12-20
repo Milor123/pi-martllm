@@ -13,3 +13,9 @@ NOTAS.md
 # Support-request drafts and their context: personal, not product.
 correo_*.md
 corre_contex_for_gemini.md
+
+# local test key
+Llavedeprueba.txt
+
+# local codegraph index
+.codegraph/

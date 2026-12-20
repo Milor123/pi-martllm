@@ -28,13 +28,36 @@ export interface MartLLMModel {
     output_usd?: number;
     cache_read_usd?: number | null;
     cache_write_usd?: number | null;
+    /** Official (list) price per 1M tokens; present for about half the catalog. */
+    list_input_usd?: number;
+    list_output_usd?: number;
+    /** `offers_now` = guide is the cheapest offer now; `paid_7d` = 7-day average. */
+    price_basis?: string;
   };
+}
+
+/**
+ * Per-model price guide, kept apart from Pi's model config.
+ *
+ * The minimum-discount feature needs to know whether a model has an official
+ * price at all: MartLLM refuses any minimum discount on a model without one
+ * ("the discount cannot be measured"), so the extension must not send a floor
+ * there. The same guide powers the `/discount-martllm` status line.
+ */
+export interface ModelPriceGuide {
+  officialInputUsd?: number;
+  officialOutputUsd?: number;
+  guideInputUsd?: number;
+  guideOutputUsd?: number;
+  basis?: string;
 }
 
 /** The catalog split by the surface each model is registered on. */
 export interface MartLLMCatalog {
   openAi: ProviderChatModelConfig[];
   anthropic: ProviderChatModelConfig[];
+  /** Price guide keyed by model id, for the minimum-discount feature. */
+  priceGuide: Record<string, ModelPriceGuide>;
 }
 
 function finiteNumber(value: unknown): number | undefined {
@@ -43,6 +66,46 @@ function finiteNumber(value: unknown): number | undefined {
 
 export function surfaceOf(entry: MartLLMModel): Surface {
   return entry.id.startsWith(ANTHROPIC_MODEL_PREFIX) ? "anthropic" : "openai";
+}
+
+/** Reads the price guide of one catalog entry, if it carries any prices. */
+export function priceGuideOf(entry: MartLLMModel): ModelPriceGuide | undefined {
+  const pricing = entry.pricing;
+  if (pricing === undefined) return undefined;
+  return {
+    officialInputUsd: finiteNumber(pricing.list_input_usd),
+    officialOutputUsd: finiteNumber(pricing.list_output_usd),
+    guideInputUsd: finiteNumber(pricing.input_usd),
+    guideOutputUsd: finiteNumber(pricing.output_usd),
+    basis: typeof pricing.price_basis === "string" ? pricing.price_basis : undefined,
+  };
+}
+
+/**
+ * How far the guide price sits below the official price, in percent.
+ *
+ * MartLLM measures the discount on input and output each, so the smaller of
+ * the two is the number a floor is compared against. Returns undefined when
+ * the model has no official price — the discount cannot be measured.
+ */
+export function discountEstimatePct(guide: ModelPriceGuide | undefined): number | undefined {
+  if (guide === undefined) return undefined;
+  const pairs: Array<[number | undefined, number | undefined]> = [
+    [guide.guideInputUsd, guide.officialInputUsd],
+    [guide.guideOutputUsd, guide.officialOutputUsd],
+  ];
+  let min: number | undefined;
+  for (const [guidePrice, official] of pairs) {
+    if (guidePrice === undefined || official === undefined || official <= 0) continue;
+    const pct = 100 * (1 - guidePrice / official);
+    min = min === undefined ? pct : Math.min(min, pct);
+  }
+  return min;
+}
+
+/** True when a model can be measured against an official price at all. */
+export function hasOfficialPrice(guide: ModelPriceGuide | undefined): boolean {
+  return guide !== undefined && guide.officialInputUsd !== undefined && guide.officialOutputUsd !== undefined;
 }
 
 /**
@@ -112,20 +175,27 @@ export function toPiChatModel(entry: MartLLMModel): ProviderChatModelConfig {
 
 /** Filters UberLLM's catalog down to chat models Pi can actually call. */
 export function buildCatalog(entries: MartLLMModel[]): MartLLMCatalog {
-  const models = entries
+  const included = entries
     // Chat models only: image, video, music, speech and transcription models
     // are served on their own routes and cannot answer /chat/completions.
     .filter((entry) => (entry.type ?? "chat") === "chat")
     // `available: false` means nobody serves it right now (503 on request).
-    .filter((entry) => entry.available !== false)
-    // nsfw/uncensored models ship by default: they are MartLLM's selling
-    // point, and every uncensored model id carries the "-uncensored" label,
-    // so users can spot (and avoid) them without any configuration.
-    .map(toPiChatModel)
-    .sort((a, b) => a.id.localeCompare(b.id));
+    .filter((entry) => entry.available !== false);
+
+  // nsfw/uncensored models ship by default: they are MartLLM's selling
+  // point, and every uncensored model id carries the "-uncensored" label,
+  // so users can spot (and avoid) them without any configuration.
+  const models = included.map(toPiChatModel).sort((a, b) => a.id.localeCompare(b.id));
+
+  const priceGuide: Record<string, ModelPriceGuide> = {};
+  for (const entry of included) {
+    const guide = priceGuideOf(entry);
+    if (guide !== undefined) priceGuide[entry.id] = guide;
+  }
 
   return {
     openAi: models.filter((model) => !model.id.startsWith(ANTHROPIC_MODEL_PREFIX)),
     anthropic: models.filter((model) => model.id.startsWith(ANTHROPIC_MODEL_PREFIX)),
+    priceGuide,
   };
 }

@@ -177,6 +177,58 @@ belongs to your key, and silently overriding it would spend more than you asked.
 Change it at <https://martllm.com/dashboard/keys> if you want cheaper models
 back.
 
+## Minimum discount per model
+
+MartLLM also accepts a floor **on the request**:
+
+```json
+{ "provider": { "min_discount_pct": 70 } }
+```
+
+A whole number from 0 to 99. Only sellers at least that far below the model's
+official price serve the call, and — like the key's own "Minimum discount"
+setting — it can only make the limit stricter, never looser: when both are set,
+the higher number applies. If nobody is that cheap, the answer is
+`400 max_price_exceeded` and nothing is charged.
+
+That is the useful part: keep the key's floor at 0 and give the floor only to
+the models you want it on.
+
+### `/discount-martllm`
+
+One command, applied to the model selected right now:
+
+| Command | Effect |
+| --- | --- |
+| `/discount-martllm 70` | 70% floor for the selected model |
+| `/discount-martllm off` | clears the floor (also accepts `0`) |
+| `/discount-martllm` | shows the floor and the price guide |
+
+It writes one entry into the `martllm` section of `settings.json`:
+
+```json
+{
+  "martllm": {
+    "minDiscountPctByModel": {
+      "deepseek/deepseek-v4.1-flash": 70
+    }
+  }
+}
+```
+
+`minDiscountPct` sets a default for every model without an entry of its own, and
+a per-model entry wins over it — including `0`, which is how one model opts out
+of a default. Nothing applies to models that are not MartLLM's, and a model
+without an official price is skipped: MartLLM refuses any minimum discount there
+("the discount cannot be measured"), so sending one would only turn a working
+model into a `400`.
+
+The status line shows an **estimate** from the catalog — how far the cheapest
+offer sits below the official price right now. Treat it as a guide only: sellers
+list and delist offers faster than the catalog refreshes, and MartLLM's own
+refusal messages have been seen quoting a different "best right now" than the
+catalog. The marketplace decides per request.
+
 ## Development
 
 ```bash

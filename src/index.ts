@@ -21,9 +21,24 @@
 // the aggregator to inject it. MartLLM bills cache reads and writes at its own
 // published rates, and src/catalog.ts maps both into the model cost.
 
-import { appendFileSync } from "node:fs";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { buildCatalog, type MartLLMCatalog, type MartLLMModel } from "./catalog";
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+  buildCatalog,
+  discountEstimatePct,
+  hasOfficialPrice,
+  type MartLLMCatalog,
+  type MartLLMModel,
+  type ModelPriceGuide,
+} from "./catalog";
+import {
+  parseDiscountArgs,
+  parseDiscountConfig,
+  resolveMinDiscountPct,
+  SETTINGS_KEY,
+  withMinDiscountPct,
+} from "./discount";
 import { DEFAULT_MAX_RETRIES, isBusyMessage, retryDelayMs, retryMessage, shouldRetry } from "./retry";
 
 const API_ROOT = "https://api.martllm.com";
@@ -136,6 +151,106 @@ function lastAssistant(messages: unknown): AssistantLike | undefined {
     if (message?.role === "assistant") return message;
   }
   return undefined;
+}
+
+/**
+ * Reads the `martllm` section of the global settings file.
+ *
+ * Read straight from disk rather than through `pi.getSettings()`: that last one
+ * is a snapshot loaded at session start, so a floor written by
+ * `/discount-martllm` would not be seen until the next session.
+ */
+function discountSettingsPath(): string {
+  return join(getAgentDir(), "settings.json");
+}
+
+function readDiscountConfig() {
+  try {
+    const raw = readFileSync(discountSettingsPath(), "utf-8").replace(/^\uFEFF/, "");
+    const root = JSON.parse(raw) as Record<string, unknown>;
+    return parseDiscountConfig(root?.[SETTINGS_KEY]);
+  } catch {
+    // A missing or unreadable settings file means no floors, never a broken request.
+    return parseDiscountConfig(undefined);
+  }
+}
+
+/**
+ * Writes one model's floor into settings.json, or removes it when `pct` is
+ * undefined. Refuses to touch a file it cannot read: overwriting a broken
+ * settings.json would take every other setting with it.
+ */
+function saveModelDiscount(modelId: string, pct: number | undefined): void {
+  const path = discountSettingsPath();
+  let root: Record<string, unknown> = {};
+  try {
+    root = JSON.parse(readFileSync(path, "utf-8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+
+  const current = root[SETTINGS_KEY];
+  const section =
+    typeof current === "object" && current !== null ? { ...(current as Record<string, unknown>) } : {};
+  const currentModels = section.minDiscountPctByModel;
+  const byModel =
+    typeof currentModels === "object" && currentModels !== null
+      ? { ...(currentModels as Record<string, unknown>) }
+      : {};
+
+  if (pct === undefined) delete byModel[modelId];
+  else byModel[modelId] = pct;
+  section.minDiscountPctByModel = byModel;
+  root[SETTINGS_KEY] = section;
+
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify(root, null, 2), "utf-8");
+  renameSync(tmp, path);
+}
+
+function formatUsd(value: number | undefined): string {
+  if (value === undefined) return "?";
+  return value < 0.01 ? `$${value.toFixed(4)}` : `$${value.toFixed(2)}`;
+}
+
+/**
+ * Text shown by `/discount-martllm`. The catalog figure is labelled as a
+ * guide on purpose: sellers list and delist offers faster than the catalog
+ * refreshes, and MartLLM's own refusal messages have been seen quoting a
+ * different "best right now" than the catalog. The marketplace decides at
+ * request time; this only describes what the extension will ask for.
+ */
+function discountStatusText(
+  modelId: string,
+  config: ReturnType<typeof readDiscountConfig>,
+  guide: ModelPriceGuide | undefined,
+): string {
+  const pct = resolveMinDiscountPct(config, modelId);
+  const fromModel = config.byModel[modelId] !== undefined;
+  const lines = [`MartLLM · ${modelId}`];
+
+  if (pct === undefined) {
+    lines.push("  minimum discount: not set — the key's own setting applies");
+  } else {
+    lines.push(`  minimum discount: ${pct}% (${fromModel ? "this model" : "default"})`);
+  }
+
+  const estimate = discountEstimatePct(guide);
+  if (guide === undefined) {
+    lines.push("  catalog: no pricing for this model in the last catalog read");
+  } else if (!hasOfficialPrice(guide)) {
+    lines.push("  catalog: no official price — MartLLM refuses a minimum discount for it, so no floor is sent");
+  } else if (estimate !== undefined) {
+    lines.push(`  catalog guide: about ${Math.round(estimate)}% below the official price`);
+    lines.push(
+      `    official ${formatUsd(guide.officialInputUsd)} in / ${formatUsd(guide.officialOutputUsd)} out ·` +
+        ` now ${formatUsd(guide.guideInputUsd)} / ${formatUsd(guide.guideOutputUsd)}` +
+        (guide.basis ? ` (${guide.basis})` : ""),
+    );
+  }
+
+  lines.push("  the marketplace decides per request; the catalog figure can be stale");
+  return lines.join("\n");
 }
 
 export default async function martllm(pi: ExtensionAPI): Promise<void> {
@@ -267,5 +382,81 @@ export default async function martllm(pi: ExtensionAPI): Promise<void> {
       ],
       continue: true,
     };
+  });
+
+  // Minimum discount per request.
+  //
+  // MartLLM reads `provider.min_discount_pct` (0-99) on /v1/chat/completions,
+  // /v1/responses and /v1/messages: only sellers at least that far below the
+  // model's official price serve the call, and it can only make the key's own
+  // "Minimum discount" setting stricter, never looser. The payload is built by
+  // Pi right before the request, so this hook is where the field goes in.
+  pi.on("before_provider_request", (event, ctx) => {
+    const provider = (ctx as { model?: { provider?: string } }).model?.provider;
+    if (provider === undefined || !MANAGED_PROVIDERS.includes(provider as never)) return;
+
+    const payload = event.payload as { model?: unknown } | null | undefined;
+    const modelId =
+      typeof payload?.model === "string" ? payload.model : (ctx as { model?: { id?: string } }).model?.id;
+    if (modelId === undefined) return;
+
+    const pct = resolveMinDiscountPct(readDiscountConfig(), modelId);
+    if (pct === undefined) return;
+
+    // A model with no official price is refused by MartLLM whenever a floor is
+    // sent ("the discount cannot be measured"), so sending it would only turn a
+    // working model into a 400. Skip it and say so in the trace.
+    const guide = cachedCatalog?.priceGuide[modelId];
+    if (guide !== undefined && !hasOfficialPrice(guide)) {
+      trace("discount_skipped_no_official_price", { modelId, pct });
+      return;
+    }
+
+    trace("discount", { modelId, pct });
+    return withMinDiscountPct(event.payload, pct);
+  });
+
+  // The one knob a user needs: the floor of the model selected right now.
+  pi.registerCommand("discount-martllm", {
+    description: "MartLLM: set, clear or show the minimum discount for the selected model",
+    getArgumentCompletions: (prefix) => {
+      const items = ["status", "off"]
+        .filter((value) => value.startsWith(prefix.trim().toLowerCase()))
+        .map((value) => ({ value, label: value }));
+      return items.length > 0 ? items : null;
+    },
+    handler: async (args, ctx) => {
+      const model = ctx.model;
+      if (!model || !MANAGED_PROVIDERS.includes(model.provider as never)) {
+        ctx.ui.notify(
+          "MartLLM: select a MartLLM model first (martllm-uber or martllm-uber-anthropic).",
+          "warning",
+        );
+        return;
+      }
+
+      const parsed = parseDiscountArgs(args);
+      if (parsed.kind === "invalid") {
+        ctx.ui.notify(
+          `MartLLM: "${parsed.raw}" is not a discount. Use /discount-martllm 70, /discount-martllm off or /discount-martllm.`,
+          "warning",
+        );
+        return;
+      }
+
+      if (parsed.kind === "set" || parsed.kind === "off") {
+        try {
+          saveModelDiscount(model.id, parsed.kind === "set" ? parsed.pct : undefined);
+        } catch (error) {
+          ctx.ui.notify(`MartLLM: could not update settings.json (${String(error)})`, "error");
+          return;
+        }
+      }
+
+      ctx.ui.notify(
+        discountStatusText(model.id, readDiscountConfig(), cachedCatalog?.priceGuide[model.id]),
+        "info",
+      );
+    },
   });
 }

@@ -5,6 +5,30 @@ version it saw, under "Extension Updates". For that reason every released
 version needs a `## [x.y.z]` heading — the version must match `package.json`, or
 nothing is shown.
 
+## [0.5.0]
+
+### Added
+
+- Per-model minimum discount. MartLLM now reads `provider.min_discount_pct`
+  (0-99) on `/v1/chat/completions`, `/v1/responses` and `/v1/messages`; the
+  extension sends it when the selected model has a floor configured, so a key
+  can stay at 0 and each model carry only the floor it needs. The field can
+  only tighten the key's own setting, never loosen it.
+- `/discount-martllm` to set, clear or show the floor of the model selected
+  right now (`/discount-martllm 70`, `/discount-martllm off`,
+  `/discount-martllm`). It writes the `martllm` section of `settings.json`,
+  which also accepts a `minDiscountPct` default and a per-model
+  `minDiscountPctByModel` map.
+- The status line shows an estimate of how far the cheapest offer currently
+  sits below the model's official price, labelled as a guide: the catalog lags
+  the marketplace.
+
+### Fixed
+
+- A model with no official price in the catalog is skipped instead of being
+  sent a floor, which MartLLM always refuses with `400 max_price_exceeded`
+  ("the discount cannot be measured").
+
 ## [0.4.3]
 
 ### Fixed
