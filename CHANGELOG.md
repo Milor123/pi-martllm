@@ -5,6 +5,18 @@ version it saw, under "Extension Updates". For that reason every released
 version needs a `## [x.y.z]` heading — the version must match `package.json`, or
 nothing is shown.
 
+## [0.5.1]
+
+### Fixed
+
+- Reasoning models now offer Pi's two extended thinking levels, `xhigh` and
+  `max`. Pi only shows them when a model carries a `thinkingLevelMap` entry for
+  them, so every MartLLM model was capped at `high`. MartLLM honours both:
+  measured reasoning tokens for the same prompt went 167 (low) / 227 (high) /
+  1031 (xhigh) / 3352 (max) on `z-ai/glm-5.3`. The map is only set on the
+  OpenAI-compatible surface, where the level is sent as an effort; the
+  Anthropic surface uses a token budget.
+
 ## [0.5.0]
 
 ### Added

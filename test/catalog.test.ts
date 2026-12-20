@@ -173,3 +173,19 @@ test("keeps the official price guide apart from Pi's model config", () => {
   assert.equal(discountEstimatePct(catalog.priceGuide["vendor/no-official"]), undefined);
   assert.equal(discountEstimatePct(undefined), undefined);
 });
+
+test("exposes xhigh and max only on reasoning models that advertise the OpenRouter reasoning field", () => {
+  const catalog = buildCatalog([
+    entry({ id: "deepseek/deepseek-v4.1-flash", supports_reasoning: true, supported_parameters: ["reasoning"] }),
+    entry({ id: "z-ai/glm-5", supports_reasoning: true, supported_parameters: ["tools"] }),
+    entry({ id: "deepseek/deepseek-chat", supports_reasoning: false, supported_parameters: [] }),
+    entry({ id: "anthropic/claude-sonnet-5", supports_reasoning: true, supported_parameters: ["reasoning"] }),
+  ]);
+
+  const byId = new Map(catalog.openAi.map((model) => [model.id, model]));
+  assert.deepEqual(byId.get("deepseek/deepseek-v4.1-flash")?.thinkingLevelMap, { xhigh: "xhigh", max: "max" });
+  assert.equal(byId.get("z-ai/glm-5")?.thinkingLevelMap, undefined);
+  assert.equal(byId.get("deepseek/deepseek-chat")?.thinkingLevelMap, undefined);
+  // The Anthropic surface uses a token budget, not an effort level.
+  assert.equal(catalog.anthropic[0].thinkingLevelMap, undefined);
+});

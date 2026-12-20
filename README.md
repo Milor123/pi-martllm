@@ -148,13 +148,22 @@ Every Pi thinking level was verified against the live service:
 | Pi level | Sent as | Result |
 | --- | --- | --- |
 | `off` | `reasoning: { effort: "none" }` | accepted, zero reasoning tokens |
-| `minimal` … `max` | `reasoning: { effort: "<level>" }` | accepted |
+| `minimal` … `max` | `reasoning: { effort: "<level>" }` | accepted, and honoured |
 
-No `thinkingLevelMap` is needed, because every Pi level maps 1:1. When a model
-does not offer the level you picked, MartLLM returns the nearest level it does
-offer instead of failing. Note that MartLLM rejects the spellings `"off"` and
-`"disabled"` with HTTP 400 — Pi sends `"none"`, so this never triggers, and the
-`"openai"` format has no equivalent for a disabled level anyway.
+All seven levels — `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` —
+are offered for a model that reasons and advertises the OpenRouter `reasoning`
+field. Pi only offers the two extended levels (`xhigh`, `max`) when the model
+carries a `thinkingLevelMap` entry for them, so this extension maps those two
+to themselves; without that map Pi caps every model at `high`. MartLLM honours
+them: measured reasoning tokens for the same prompt were 167 (low), 227 (high),
+1031 (xhigh) and 3352 (max) on `z-ai/glm-5.3`. The map is not applied on the
+Anthropic surface, which uses a token budget instead of an effort level.
+
+When a model does not offer the level you picked, MartLLM returns the nearest
+level it does offer instead of failing. Note that MartLLM rejects the spellings
+`"off"` and `"disabled"` with HTTP 400 — Pi sends `"none"`, so this never
+triggers, and the `"openai"` format has no equivalent for a disabled level
+anyway.
 
 Models are filtered to `type: "chat"` and `available: true`. Uncensored
 models (MartLLM flags them `nsfw: true`) are listed like any other model —

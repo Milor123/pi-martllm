@@ -140,6 +140,39 @@ export function openAiCompat(entry: MartLLMModel): ProviderChatModelConfig["comp
   return compat as ProviderChatModelConfig["compat"];
 }
 
+/** Pi's thinking levels, in the order Pi clamps them. */
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/**
+ * Which Pi thinking levels a model exposes in the picker.
+ *
+ * Pi hides `xhigh` and `max` unless the model carries a `thinkingLevelMap` entry
+ * for them (see `getSupportedThinkingLevels` in @earendil-works/pi-ai: the two
+ * extended levels are offered only when mapped, every other level is offered
+ * whenever the model reasons). Leaving the map unset is therefore what capped
+ * every MartLLM model at `high`.
+ *
+ * MartLLM accepts `reasoning: {effort}` with all seven values and honours
+ * them: measured reasoning tokens on z-ai/glm-5.3 for the same prompt were 167
+ * (low), 227 (high), 1031 (xhigh) and 3352 (max); deepseek-v4.1-flash-1214
+ * went 573 / 690 / 653 (high / xhigh / max). The levels travel in the
+ * OpenRouter wire format and MartLLM snaps an unknown level to the nearest one
+ * the model offers, so exposing them cannot 400.
+ *
+ * The two extended levels are mapped to themselves, which is what makes Pi
+ * offer them. Every other level stays unmapped: Pi accepts an undefined entry
+ * and sends the level name as-is, which is exactly the value MartLLM expects.
+ */
+export function thinkingLevelMap(entry: MartLLMModel): { xhigh: string; max: string } | undefined {
+  // OpenAI surface only. The Anthropic surface sends `thinking.budget_tokens`
+  // instead of an effort level, and Pi clamps `xhigh`/`max` onto the `high`
+  // budget there, so offering them would be a level that does nothing.
+  if (surfaceOf(entry) !== "openai") return undefined;
+  const usesOpenRouterReasoning = (entry.supported_parameters ?? []).includes("reasoning");
+  if (!entry.supports_reasoning || !usesOpenRouterReasoning) return undefined;
+  return { xhigh: "xhigh", max: "max" };
+}
+
 /** Maps one UberLLM chat entry to a Pi chat model config. */
 export function toPiChatModel(entry: MartLLMModel): ProviderChatModelConfig {
   const pricing = entry.pricing ?? {};
@@ -168,6 +201,12 @@ export function toPiChatModel(entry: MartLLMModel): ProviderChatModelConfig {
   // surface gets none, so OpenAI-specific flags cannot leak onto it.
   if (surfaceOf(entry) === "openai") {
     model.compat = openAiCompat(entry);
+  }
+
+  // The extended thinking levels need an explicit map, or Pi hides them.
+  const levels = thinkingLevelMap(entry);
+  if (levels !== undefined) {
+    model.thinkingLevelMap = levels;
   }
 
   return model;
