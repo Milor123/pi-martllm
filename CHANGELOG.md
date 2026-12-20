@@ -5,6 +5,12 @@ version it saw, under "Extension Updates". For that reason every released
 version needs a `## [x.y.z]` heading — the version must match `package.json`, or
 nothing is shown.
 
+## [0.4.2]
+
+### Added
+
+- A hero image at the top of the README.
+
 ## [0.4.1]
 
 ### Changed

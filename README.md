@@ -1,5 +1,7 @@
 # MartLLM for Pi
 
+<img width="1344" height="756" alt="MartLLM models available in Pi's /model picker" src="docs/hero.png" />
+
 A [Pi](https://pi.dev) extension that adds [MartLLM](https://martllm.com) (formerly
 **UberLLM**) as a model provider.
 
