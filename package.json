@@ -1,6 +1,6 @@
 {
   "name": "pi-uberllm",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "MartLLM (formerly UberLLM) model provider for Pi: live model catalog over both the OpenAI-compatible and the Anthropic-compatible MartLLM surfaces.",
   "keywords": [
     "pi",

@@ -5,6 +5,14 @@ version it saw, under "Extension Updates". For that reason every released
 version needs a `## [x.y.z]` heading — the version must match `package.json`, or
 nothing is shown.
 
+## [0.4.3]
+
+### Fixed
+
+- The README hero image now shows `npm install pi-uberllm` (the package's real
+  name) and is served from an absolute URL, so it renders on npmjs.com too,
+  where the tarball has no `docs/` folder.
+
 ## [0.4.2]
 
 ### Added
